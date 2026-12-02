@@ -10,8 +10,10 @@ GeoIP data (optional, downloaded by scripts/fetch-geoip.sh, not stored in git):
   DB-IP Lite "IP to Country" database, (c) DB-IP.com,
   licensed under Creative Commons Attribution 4.0 International (CC BY 4.0),
   https://creativecommons.org/licenses/by/4.0/ .
-  Required credit: "IP Geolocation by DB-IP" (https://db-ip.com).
-  Terms verified 2026-12-02 at https://db-ip.com/db/download/ip-to-country-lite
-  (monthly release; no account required, only acceptance of the license).
+  Required credit: "IP Geolocation by DB-IP" with a link to https://db-ip.com
+  Source: https://db-ip.com/db/download/ip-to-country-lite
+  Terms checked 2026-12-03 on that page (no account required; the download
+  form asks to accept the licensing terms). This is a reading of the public
+  page, not a legal opinion.
   Any page/doc/UI that shows or relies on results from the database should
   carry the credit above.
