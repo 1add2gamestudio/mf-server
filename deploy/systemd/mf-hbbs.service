@@ -1,0 +1,23 @@
+[Unit]
+Description=mf-server hbbs (ID / rendezvous)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mfserver
+Group=mfserver
+WorkingDirectory=/var/lib/mf-server/hbbs
+EnvironmentFile=/etc/mf-server/hbbs.env
+ExecStart=/opt/mf-server/bin/hbbs -p ${HBBS_PORT} --relay-regions /etc/mf-server/relay-regions.toml
+Restart=on-failure
+RestartSec=3
+MemoryMax=512M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/mf-server/hbbs
+
+[Install]
+WantedBy=multi-user.target

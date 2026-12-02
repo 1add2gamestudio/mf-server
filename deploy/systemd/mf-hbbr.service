@@ -1,0 +1,25 @@
+[Unit]
+Description=mf-server hbbr (relay)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mfserver
+Group=mfserver
+WorkingDirectory=/var/lib/mf-server/hbbr
+EnvironmentFile=/etc/mf-server/hbbr.env
+ExecStart=/opt/mf-server/bin/hbbr -p ${HBBR_PORT}
+Restart=on-failure
+RestartSec=3
+# Relay resource caps (adjust to the host; these are examples)
+MemoryMax=1G
+CPUQuota=200%
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/mf-server/hbbr
+
+[Install]
+WantedBy=multi-user.target

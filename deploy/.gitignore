@@ -1,0 +1,5 @@
+# Real secrets and per-node state: never commit
+*.env
+!*.env.example
+relay-regions.toml
+data/

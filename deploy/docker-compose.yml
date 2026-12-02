@@ -1,0 +1,33 @@
+// Compose file for one region node: hbbs (ID/rendezvous) + hbbr (relay).
+// Uses host networking so ports come from the env files (HBBS_PORT, HBBR_PORT).
+// Not verified with docker in this repo (no docker on the build machine); see deploy/README.md.
+services:
+  hbbs:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: mf-server:local
+    container_name: mf-hbbs
+    command: ["hbbs"]
+    env_file: ./hbbs.env
+    network_mode: host
+    working_dir: /data
+    volumes:
+      - ./data/hbbs:/data
+      - ./relay-regions.toml:/data/relay-regions.toml:ro
+    restart: unless-stopped
+    depends_on:
+      - hbbr
+
+  hbbr:
+    image: mf-server:local
+    container_name: mf-hbbr
+    command: ["hbbr"]
+    env_file: ./hbbr.env
+    network_mode: host
+    working_dir: /data
+    volumes:
+      - ./data/hbbr:/data
+    restart: unless-stopped
+    mem_limit: 1g
+    cpus: 2.0
