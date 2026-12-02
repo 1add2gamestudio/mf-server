@@ -188,7 +188,7 @@ mod tests {
 
     #[hbb_common::tokio::test]
     async fn serves_over_tcp_on_loopback() {
-        std::env::set_var("METRICS-PORT", "29991");
+        std::env::set_var("METRICS_PORT", "29991");
         start("hbbr", 0).await;
         let mut c = tokio::net::TcpStream::connect("127.0.0.1:29991").await.unwrap();
         c.write_all(b"GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n").await.unwrap();
