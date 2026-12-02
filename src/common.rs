@@ -452,6 +452,77 @@ async fn check_software_update_() -> hbb_common::ResultType<()> {
     Ok(())
 }
 
+/// mf-server: the list of reverse proxies whose X-Real-IP / X-Forwarded-For
+/// headers are believed on the WebSocket ports. Comes from TRUSTED_PROXIES
+/// (comma separated IPs or CIDRs). Empty (the default) trusts nobody.
+pub fn parse_trusted_proxies(value: &str) -> Vec<ipnetwork::IpNetwork> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|x| !x.is_empty())
+        .filter_map(|x| match x.parse() {
+            Ok(n) => Some(n),
+            Err(e) => {
+                log::warn!("TRUSTED_PROXIES: ignoring '{x}': {e}");
+                None
+            }
+        })
+        .collect()
+}
+
+pub fn trusted_proxies() -> &'static Vec<ipnetwork::IpNetwork> {
+    static P: once_cell::sync::Lazy<Vec<ipnetwork::IpNetwork>> =
+        once_cell::sync::Lazy::new(|| {
+            let v = parse_trusted_proxies(&get_arg("TRUSTED_PROXIES"));
+            log::info!("TRUSTED_PROXIES={:?}", v);
+            v
+        });
+    &P
+}
+
+fn is_trusted(ip: IpAddr, trusted: &[ipnetwork::IpNetwork]) -> bool {
+    let ip = match ip {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(IpAddr::V6(v6)),
+        v4 => v4,
+    };
+    trusted.iter().any(|n| n.contains(ip))
+}
+
+/// Client address for a WebSocket connection. The forwarding headers are only
+/// honoured when the TCP peer is a trusted proxy; the rightmost
+/// X-Forwarded-For entry that is not itself a trusted proxy is used.
+pub fn client_addr_from_headers(
+    peer: SocketAddr,
+    x_real_ip: Option<&str>,
+    x_forwarded_for: Option<&str>,
+    trusted: &[ipnetwork::IpNetwork],
+) -> SocketAddr {
+    if !is_trusted(peer.ip(), trusted) {
+        return peer;
+    }
+    let ip = x_real_ip
+        .and_then(|v| v.trim().parse::<IpAddr>().ok())
+        .or_else(|| {
+            x_forwarded_for?
+                .split(',')
+                .rev()
+                .filter_map(|x| x.trim().parse::<IpAddr>().ok())
+                .find(|ip| !is_trusted(*ip, trusted))
+        });
+    match ip {
+        Some(ip) => SocketAddr::new(ip, peer.port()),
+        None => peer,
+    }
+}
+
+pub fn client_addr_from_request(
+    peer: SocketAddr,
+    x_real_ip: Option<&str>,
+    x_forwarded_for: Option<&str>,
+) -> SocketAddr {
+    client_addr_from_headers(peer, x_real_ip, x_forwarded_for, trusted_proxies())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -728,5 +799,27 @@ mod tests {
         gen_sk(0).unwrap();
         assert_eq!(fs::read(path).unwrap(), contents);
         std::env::set_current_dir(directory.path().parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn forwarded_headers_only_from_trusted_proxies() {
+        let proxy: SocketAddr = "10.0.0.5:4000".parse().unwrap();
+        let other: SocketAddr = "203.0.113.9:4000".parse().unwrap();
+        let none = parse_trusted_proxies("");
+        let t = parse_trusted_proxies("10.0.0.0/24, 192.168.1.1, bogus");
+        assert_eq!(t.len(), 2);
+        // default: nobody trusted, header ignored
+        assert_eq!(client_addr_from_headers(proxy, Some("1.2.3.4"), None, &none), proxy);
+        // untrusted peer cannot spoof
+        assert_eq!(client_addr_from_headers(other, Some("1.2.3.4"), Some("5.6.7.8"), &t), other);
+        // trusted peer: X-Real-IP, then rightmost untrusted XFF entry
+        let want: SocketAddr = "1.2.3.4:4000".parse().unwrap();
+        assert_eq!(client_addr_from_headers(proxy, Some("1.2.3.4"), None, &t), want);
+        assert_eq!(client_addr_from_headers(proxy, None, Some("9.9.9.9, 1.2.3.4, 10.0.0.9"), &t), want);
+        // garbage header keeps the peer address
+        assert_eq!(client_addr_from_headers(proxy, Some("nope"), None, &t), proxy);
+        // IPv4-mapped IPv6 peer is matched against IPv4 rules
+        let mapped: SocketAddr = "[::ffff:10.0.0.5]:4000".parse().unwrap();
+        assert_eq!(client_addr_from_headers(mapped, Some("1.2.3.4"), None, &t), want);
     }
 }

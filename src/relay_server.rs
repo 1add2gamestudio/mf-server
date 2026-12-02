@@ -464,15 +464,9 @@ async fn make_pair(
             // reverse proxy, which overwrites these headers, should be able to
             // connect to it.
             // https://github.com/rustdesk/rustdesk-server/issues/634
-            let real_ip = headers
-                .get("X-Real-IP")
-                .or_else(|| headers.get("X-Forwarded-For"))
-                .and_then(|header_value| header_value.to_str().ok());
-            if let Some(ip) = real_ip {
-                if let Ok(ip) = ip.parse() {
-                    addr = SocketAddr::new(ip, addr.port());
-                }
-            }
+            // mf-server: headers are only believed from TRUSTED_PROXIES (default: none).
+            let hv = |n: &str| headers.get(n).and_then(|v| v.to_str().ok());
+            addr = crate::common::client_addr_from_request(addr, hv("X-Real-IP"), hv("X-Forwarded-For"));
             Ok(response)
         };
         // The message bound is set in make_pair_, once the handshake is done.
