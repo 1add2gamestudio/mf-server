@@ -180,4 +180,18 @@ impl PeerMap {
     pub(crate) async fn is_in_memory(&self, id: &str) -> bool {
         self.map.read().await.contains_key(id)
     }
+
+    /// Number of peers that registered within `within_ms` (used for metrics only).
+    pub(crate) async fn online_count(&self, within_ms: u128) -> usize {
+        let peers: Vec<LockPeer> = self.map.read().await.values().cloned().collect();
+        let mut n = 0;
+        for p in peers {
+            if let Ok(p) = p.try_read() {
+                if p.last_reg_time.elapsed().as_millis() < within_ms {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
 }

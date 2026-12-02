@@ -93,6 +93,14 @@ pub async fn start_with_bind(
         BLOCKLIST.read().await.len()
     );
     let port: u16 = port.parse()?;
+    crate::metrics::start("hbbr", crate::metrics::HBBR_DEFAULT_PORT).await;
+    tokio::spawn(async {
+        let mut t = interval(Duration::from_secs(5));
+        loop {
+            t.tick().await;
+            crate::metrics::RELAY_WAITING.set(PEERS.lock().await.len() as u64);
+        }
+    });
     log::info!("Listening on tcp :{}", port);
     let port2 = port + 2;
     log::info!("Listening on websocket :{}", port2);
@@ -492,6 +500,7 @@ async fn make_pair_(stream: impl StreamTrait, addr: SocketAddr, key: &str, limit
             if let Some(rendezvous_message::Union::RequestRelay(rf)) = msg_in.union {
                 if !key.is_empty() && rf.licence_key != key {
                     log::warn!("Relay authentication failed from {} - invalid key", addr);
+                    crate::metrics::RELAY_AUTH_FAILED_TOTAL.inc();
                     return;
                 }
                 if !rf.uuid.is_empty() {
@@ -501,6 +510,8 @@ async fn make_pair_(stream: impl StreamTrait, addr: SocketAddr, key: &str, limit
                         log::info!("Relayrequest {} from {} got paired", rf.uuid, addr);
                         let id = format!("{}:{}", addr.ip(), addr.port());
                         USAGE.write().await.insert(id.clone(), Default::default());
+                        crate::metrics::RELAY_PAIRED_TOTAL.inc();
+                        crate::metrics::RELAY_ACTIVE.inc();
                         if !stream.is_ws() && !peer.is_ws() {
                             peer.set_raw();
                             stream.set_raw();
@@ -517,6 +528,7 @@ async fn make_pair_(stream: impl StreamTrait, addr: SocketAddr, key: &str, limit
                             log::info!("Relay of {} closed", addr);
                         }
                         USAGE.write().await.remove(&id);
+                        crate::metrics::RELAY_ACTIVE.set(crate::metrics::RELAY_ACTIVE.get().saturating_sub(1));
                     } else {
                         log::info!("New relay request {} from {}", rf.uuid, addr);
                         let generation = Arc::new(());
@@ -577,6 +589,7 @@ async fn relay(
                     }
                     total_limiter.consume(nb).await;
                     total += nb;
+                    crate::metrics::RELAY_BYTES_TOTAL.add((nb / 8) as u64);
                     total_s += nb;
                     if !bytes.is_empty() {
                         timeout(30_000, stream.send_raw(bytes.into())).await??;
@@ -596,6 +609,7 @@ async fn relay(
                     }
                     total_limiter.consume(nb).await;
                     total += nb;
+                    crate::metrics::RELAY_BYTES_TOTAL.add((nb / 8) as u64);
                     total_s += nb;
                     if !bytes.is_empty() {
                         timeout(30_000, peer.send_raw(bytes.into())).await??;

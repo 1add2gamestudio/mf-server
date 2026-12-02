@@ -227,6 +227,18 @@ impl RendezvousServer {
         log::info!("local-ip: {:?}", rs.inner.local_ip);
         std::env::set_var("PORT_FOR_API", port.to_string());
         rs.parse_relay_servers(&get_arg("relay-servers"));
+        crate::metrics::start("hbbs", crate::metrics::HBBS_DEFAULT_PORT).await;
+        {
+            let pm = rs.pm.clone();
+            tokio::spawn(async move {
+                let mut t = interval(Duration::from_secs(5));
+                loop {
+                    t.tick().await;
+                    crate::metrics::ONLINE_DEVICES
+                        .set(pm.online_count(REG_TIMEOUT as u128).await as u64);
+                }
+            });
+        }
         let mut listener = create_tcp_listener(bind_addr, port).await?;
         let mut listener2 = create_tcp_listener(bind_addr, nat_port).await?;
         let mut listener3 = create_tcp_listener(bind_addr, ws_port).await?;
@@ -343,7 +355,7 @@ impl RendezvousServer {
                     match data {
                         Data::Msg(msg, addr) => { allow_err!(socket.send(msg.as_ref(), addr).await); }
                         Data::RelayServers0(rs) => { self.parse_relay_servers(&rs); }
-                        Data::RelayServers(rs) => { self.relay_servers = Arc::new(rs); }
+                        Data::RelayServers(rs) => { crate::metrics::RELAYS_ALIVE.set(rs.len() as u64); self.relay_servers = Arc::new(rs); }
                     }
                 }
                 res = socket.next() => {
@@ -1021,24 +1033,40 @@ impl RendezvousServer {
         let rs = get_servers(relay_servers, "relay-servers");
         self.relay_servers0 = Arc::new(rs);
         self.relay_servers = self.relay_servers0.clone();
+        crate::metrics::RELAYS_CONFIGURED.set(self.relay_servers0.len() as u64);
+        crate::metrics::RELAYS_ALIVE.set(self.relay_servers0.len() as u64);
     }
 
     fn get_relay_server(&self, pa: IpAddr, pb: IpAddr) -> String {
+        use crate::metrics::*;
         if self.relay_servers.is_empty() {
+            RELAY_SELECT_NONE.inc();
             return "".to_owned();
         } else if self.relay_servers.len() == 1 {
+            RELAY_SELECT_SINGLE.inc();
+            record_relay_selected(&self.relay_servers[0]);
             return self.relay_servers[0].clone();
         }
         // relay_servers only holds relays that passed check_relay_servers.
         if let Some(geo) = &self.geo {
             use crate::geo::Pick;
             match geo.pick(pa, pb, &self.relay_servers) {
-                Pick::Region(r) => return r,
-                Pick::Fallback(r) => return r,
+                Pick::Region(r) => {
+                    RELAY_SELECT_REGION.inc();
+                    record_relay_selected(&r);
+                    return r;
+                }
+                Pick::Fallback(r) => {
+                    RELAY_SELECT_FALLBACK.inc();
+                    record_relay_selected(&r);
+                    return r;
+                }
                 Pick::None => {}
             }
         }
+        RELAY_SELECT_ROUND_ROBIN.inc();
         let i = ROTATION_RELAY_SERVER.fetch_add(1, Ordering::SeqCst) % self.relay_servers.len();
+        record_relay_selected(&self.relay_servers[i]);
         self.relay_servers[i].clone()
     }
 
