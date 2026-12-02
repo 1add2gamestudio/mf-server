@@ -777,6 +777,13 @@ mod tests {
 
 /// Returns the configured relay key or resolves a signing key to its public value.
 fn get_server_sk(key: &str) -> ResultType<String> {
+    // mf-server: an unauthenticated relay lets anyone push traffic through us.
+    if key.trim().is_empty() {
+        bail!(
+            "hbbr refuses to start without a key: pass -k <KEY> or set KEY=<hbbs public key> \
+             (the key clients use as their licence key). Use '-' to generate one."
+        );
+    }
     let mut key = key.to_owned();
     if let Ok(sk) = base64::decode(&key) {
         if sk.len() == sign::SECRETKEYBYTES {
@@ -1002,5 +1009,12 @@ mod waiter_tests {
         assert!(peers.contains_key("pair"));
         expire_waiter(&mut peers, "pair", &current);
         assert!(!peers.contains_key("pair"));
+    }
+
+    #[test]
+    fn empty_key_is_refused() {
+        assert!(get_server_sk("").is_err());
+        assert!(get_server_sk("  ").is_err());
+        assert_eq!(get_server_sk("abcKEY").unwrap(), "abcKEY");
     }
 }
