@@ -156,6 +156,7 @@ pub struct RendezvousServer {
     tx: Sender,
     relay_servers: Arc<RelayServers>,
     relay_servers0: Arc<RelayServers>,
+    geo: Option<Arc<crate::geo::RelaySelector>>,
     rendezvous_servers: Arc<Vec<String>>,
     inner: Arc<Inner>,
 }
@@ -211,6 +212,7 @@ impl RendezvousServer {
             tx: tx.clone(),
             relay_servers: Default::default(),
             relay_servers0: Default::default(),
+            geo: load_geo_selector()?,
             rendezvous_servers: Arc::new(rendezvous_servers),
             inner: Arc::new(Inner {
                 serial,
@@ -1021,11 +1023,20 @@ impl RendezvousServer {
         self.relay_servers = self.relay_servers0.clone();
     }
 
-    fn get_relay_server(&self, _pa: IpAddr, _pb: IpAddr) -> String {
+    fn get_relay_server(&self, pa: IpAddr, pb: IpAddr) -> String {
         if self.relay_servers.is_empty() {
             return "".to_owned();
         } else if self.relay_servers.len() == 1 {
             return self.relay_servers[0].clone();
+        }
+        // relay_servers only holds relays that passed check_relay_servers.
+        if let Some(geo) = &self.geo {
+            use crate::geo::Pick;
+            match geo.pick(pa, pb, &self.relay_servers) {
+                Pick::Region(r) => return r,
+                Pick::Fallback(r) => return r,
+                Pick::None => {}
+            }
         }
         let i = ROTATION_RELAY_SERVER.fetch_add(1, Ordering::SeqCst) % self.relay_servers.len();
         self.relay_servers[i].clone()
@@ -1392,6 +1403,21 @@ impl RendezvousServer {
             }
         }
         false
+    }
+}
+
+/// Loads the region routing config when RELAY_REGIONS (--relay-regions) is set.
+fn load_geo_selector() -> ResultType<Option<Arc<crate::geo::RelaySelector>>> {
+    let path = get_arg("relay-regions");
+    if path.is_empty() {
+        return Ok(None);
+    }
+    match crate::geo::RelaySelector::from_config_file(std::path::Path::new(&path)) {
+        Ok(sel) => {
+            log::info!("Region-aware relay selection enabled: {}", path);
+            Ok(Some(Arc::new(sel)))
+        }
+        Err(e) => bail!("relay-regions: {}", e),
     }
 }
 

@@ -1,0 +1,43 @@
+# Region routing for hbbs (--relay-regions / RELAY_REGIONS).
+# Regions: sh (Shanghai), hk (Hong Kong), us, uk, kr (Seoul).
+db_path = "dbip-country-lite.mmdb"   # relative to this file; see scripts/fetch-geoip.sh
+
+# Relay addresses must match the -r list of hbbs exactly.
+[[relay]]
+addr = "relay-sh.example.com:21117"
+region = "sh"
+[[relay]]
+addr = "relay-hk.example.com:21117"
+region = "hk"
+[[relay]]
+addr = "relay-us.example.com:21117"
+region = "us"
+[[relay]]
+addr = "relay-uk.example.com:21117"
+region = "uk"
+[[relay]]
+addr = "relay-kr.example.com:21117"
+region = "kr"
+
+# Optional: override/extend the built-in country -> region table.
+[countries]
+# JP = "kr"
+
+# Unordered region pair "a-b" -> relay regions in order of preference.
+# The first region having an alive relay wins. Unlisted pairs try both
+# endpoint regions; unknown IPs fall back to round-robin over alive relays.
+[routes]
+"sh-sh" = ["sh", "hk"]
+"sh-hk" = ["hk", "sh"]
+"sh-kr" = ["kr", "hk"]
+"sh-us" = ["hk", "us"]
+"sh-uk" = ["hk", "uk"]
+"hk-us" = ["hk", "us"]
+"hk-uk" = ["hk", "uk"]
+"hk-kr" = ["hk", "kr"]
+"us-us" = ["us"]
+"us-uk" = ["us", "uk"]
+"uk-uk" = ["uk"]
+"kr-kr" = ["kr"]
+"kr-us" = ["kr", "us"]
+"kr-uk" = ["kr", "hk", "uk"]
