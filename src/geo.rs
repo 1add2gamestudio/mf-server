@@ -1,6 +1,6 @@
 //! Region-aware relay selection (mf-server addition).
 //!
-//! Client IPs are mapped to a region (sh/hk/us/uk/kr) through a GeoIP country
+//! Client IPs are mapped to a region (hk/us/uk/kr) through a GeoIP country
 //! database (DB-IP Lite, CC BY 4.0, see NOTICE) plus a country -> region table.
 //! A routing table (TOML, `config/relay-regions.example.toml`) then maps the
 //! region pair to an ordered list of preferred relay regions. Only relays that
@@ -15,7 +15,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-/// Resolves an IP address to a region code such as "sh". Abstracted for tests.
+/// Resolves an IP address to a region code such as "hk". Abstracted for tests.
 pub trait RegionResolver: Send + Sync {
     fn region_of(&self, ip: IpAddr) -> Option<String>;
 }
@@ -56,7 +56,8 @@ impl GeoConfig {
 /// Built-in country -> region table; `GeoConfig::countries` overrides it.
 pub fn default_country_region(cc: &str) -> Option<&'static str> {
     Some(match cc {
-        "CN" => "sh",
+        // Mainland China: no mainland relay is deployed by default, use Hong Kong.
+        "CN" => "hk",
         "HK" | "MO" | "TW" | "SG" | "MY" | "TH" | "VN" | "PH" | "ID" => "hk",
         "KR" | "JP" | "KP" => "kr",
         "GB" | "IE" | "FR" | "DE" | "NL" | "BE" | "ES" | "IT" | "PT" | "CH" | "AT" | "SE"
@@ -201,13 +202,11 @@ mod tests {
     struct Fake;
     impl RegionResolver for Fake {
         fn region_of(&self, ip: IpAddr) -> Option<String> {
-            // 10.<n>.x.x -> region table; anything else unknown
+            // 10.<n>.x.x -> region; 10.1 stands for a mainland China client (CN -> hk)
             match ip.to_string().split('.').nth(1)? {
-                "1" => Some("sh".into()),
-                "2" => Some("hk".into()),
+                "1" => Some("hk".into()),
                 "3" => Some("us".into()),
                 "4" => Some("uk".into()),
-                "5" => Some("kr".into()),
                 _ => None,
             }
         }
@@ -215,18 +214,19 @@ mod tests {
 
     const CFG: &str = r#"
 [[relay]]
-addr = "r-sh:21117"
-region = "sh"
-[[relay]]
 addr = "r-hk:21117"
 region = "hk"
 [[relay]]
 addr = "r-us:21117"
 region = "us"
+[[relay]]
+addr = "r-uk:21117"
+region = "uk"
 [routes]
-"sh-sh" = ["sh", "hk"]
-"sh-us" = ["hk", "us"]
+"hk-hk" = ["hk"]
+"hk-us" = ["hk", "us"]
 "us-us" = ["us"]
+"uk-us" = ["us", "uk"]
 "#;
 
     fn sel() -> RelaySelector {
@@ -236,14 +236,17 @@ region = "us"
         s.parse().unwrap()
     }
     fn all() -> Vec<String> {
-        ["r-sh:21117", "r-hk:21117", "r-us:21117"].iter().map(|s| s.to_string()).collect()
+        ["r-hk:21117", "r-us:21117", "r-uk:21117"].iter().map(|s| s.to_string()).collect()
+    }
+    fn alive(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
     }
 
     #[test]
     fn same_region() {
         let s = sel();
         for _ in 0..4 {
-            assert_eq!(s.pick(ip("10.1.0.1"), ip("10.1.9.9"), &all()), Pick::Region("r-sh:21117".into()));
+            assert_eq!(s.pick(ip("10.1.0.1"), ip("10.1.9.9"), &all()), Pick::Region("r-hk:21117".into()));
             assert_eq!(s.pick(ip("10.3.0.1"), ip("10.3.0.2"), &all()), Pick::Region("r-us:21117".into()));
         }
     }
@@ -253,12 +256,20 @@ region = "us"
         let s = sel();
         assert_eq!(s.pick(ip("10.1.0.1"), ip("10.3.0.1"), &all()), Pick::Region("r-hk:21117".into()));
         assert_eq!(s.pick(ip("10.3.0.1"), ip("10.1.0.1"), &all()), Pick::Region("r-hk:21117".into()));
-        // pair without a table entry: try both endpoint regions
-        assert_eq!(s.pick(ip("10.2.0.1"), ip("10.3.0.1"), &all()), Pick::Region("r-hk:21117".into()));
+        // pair without a table entry: try both endpoint regions in order (client first)
+        assert_eq!(s.pick(ip("10.4.0.1"), ip("10.3.0.1"), &all()), Pick::Region("r-us:21117".into()));
     }
 
     #[test]
-    fn unknown_ip_falls_back_to_round_robin_over_alive() {
+    fn mainland_china_client_gets_hong_kong_relay() {
+        // CN -> hk by the country table; a US server must then be served from hk
+        assert_eq!(default_country_region("CN"), Some("hk"));
+        let s = sel();
+        assert_eq!(s.pick(ip("10.1.0.1"), ip("10.3.0.1"), &all()), Pick::Region("r-hk:21117".into()));
+    }
+
+    #[test]
+    fn unresolvable_ip_falls_back_to_round_robin_over_alive() {
         let s = sel();
         let alive = all();
         let mut seen = std::collections::HashSet::new();
@@ -274,20 +285,25 @@ region = "us"
     }
 
     #[test]
-    fn dead_relay_is_skipped() {
+    fn dead_relay_falls_back_within_routing_table() {
         let s = sel();
-        let alive = vec!["r-hk:21117".to_string(), "r-us:21117".to_string()];
-        // sh-sh prefers sh then hk; sh is down -> hk, still a table hit
-        assert_eq!(s.pick(ip("10.1.0.1"), ip("10.1.0.2"), &alive), Pick::Region("r-hk:21117".into()));
-        // everything preferred is down -> fallback among alive only
-        let only_us = vec!["r-us:21117".to_string()];
-        assert_eq!(s.pick(ip("10.1.0.1"), ip("10.1.0.2"), &only_us), Pick::Fallback("r-us:21117".into()));
-        assert_eq!(s.pick(ip("10.1.0.1"), ip("10.1.0.2"), &[]), Pick::None);
+        // hk-us prefers hk then us; hk is down -> us (still a table hit)
+        assert_eq!(
+            s.pick(ip("10.1.0.1"), ip("10.3.0.1"), &alive(&["r-us:21117", "r-uk:21117"])),
+            Pick::Region("r-us:21117".into())
+        );
+        // every preferred region is down -> fallback among the alive relays only
+        assert_eq!(
+            s.pick(ip("10.1.0.1"), ip("10.3.0.1"), &alive(&["r-uk:21117"])),
+            Pick::Fallback("r-uk:21117".into())
+        );
+        // nothing alive at all
+        assert_eq!(s.pick(ip("10.1.0.1"), ip("10.3.0.1"), &[]), Pick::None);
     }
 
     #[test]
     fn country_table() {
-        assert_eq!(default_country_region("CN"), Some("sh"));
+        assert_eq!(default_country_region("CN"), Some("hk"));
         assert_eq!(default_country_region("HK"), Some("hk"));
         assert_eq!(default_country_region("KR"), Some("kr"));
         assert_eq!(default_country_region("GB"), Some("uk"));
