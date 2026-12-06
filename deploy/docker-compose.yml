@@ -1,6 +1,6 @@
-// Compose file for one region node: hbbs (ID/rendezvous) + hbbr (relay).
-// Uses host networking so ports come from the env files (HBBS_PORT, HBBR_PORT).
-// Not verified with docker in this repo (no docker on the build machine); see deploy/README.md.
+# Compose file for one region node: hbbs (ID/rendezvous) + hbbr (relay).
+# Uses host networking so ports come from the env files (HBBS_PORT, HBBR_PORT).
+# Not verified with docker in this repo (no docker on the build machine); see deploy/README.md.
 services:
   hbbs:
     build:
