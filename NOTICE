@@ -1,12 +1,110 @@
-mf-server (满分AI远程控制 server)
-Derived from RustDesk Server (https://github.com/rustdesk/rustdesk-server),
-upstream commit a04cdde, Copyright (C) Purslane Ltd., licensed under
-AGPL-3.0 (see LICENSE). Modifications are also AGPL-3.0; the corresponding
-source is the repository this file ships in.
+mf-server -- NOTICE
+====================
 
-Third-party data
-----------------
-GeoIP data (optional, downloaded by scripts/fetch-geoip.sh, not stored in git):
+mf-server is the server side of 满分AI远程控制 (ManfenDesk): the
+ID/rendezvous server (hbbs) and the relay server (hbbr).
+
+1. About this software
+----------------------
+This software is developed by 1add2 APP Studio (https://1add2.com).
+
+    Copyright (c) 2026 1add2 APP Studio
+    for the modifications and additions made by 1add2 APP Studio.
+
+It is a modified version of RustDesk Server. The original work is
+available at:
+
+    https://github.com/rustdesk/rustdesk-server
+
+This project is based on upstream commit
+a04cdde016751bf97b6be455e647edf7248a9ff9 (2026-11-29, "Strip
+controller-supplied permissions from OSS relay requests (#756)").
+
+The upstream copyright and license notices are retained where upstream
+placed them: the AGPL-3.0 text in the file `LICENSE` at the root of this
+repository (unchanged) and the file `debian/copyright`.
+
+Note on what upstream does and does not state, as found at commit
+a04cdde: the upstream repository has no per-file license headers. Its
+`debian/copyright` is the only place that names a copyright holder and a
+license grant, and it reads:
+
+    Files: *
+    Copyright: Copyright 2022 open-trade <info@rustdesk.com>
+    License: AGPL-3.0
+     This program is free software: you can redistribute it and/or modify
+     it under the terms of the GNU Affero General Public License as published by
+     the Free Software Foundation, either version 3 of the License, or
+     (at your option) any later version.
+
+Separately, the upstream source code gives its author in two command-line
+help strings as `.author("Purslane Ltd. <info@rustdesk.com>")`
+(src/common.rs, src/hbbr.rs). These two statements are quoted as upstream
+wrote them; this project does not decide between them who holds the
+copyright.
+
+This project is not affiliated with, endorsed by, or sponsored by the
+RustDesk project, Purslane Ltd., open-trade, or any of their owners.
+
+2. License
+----------
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU Affero General Public License as published by
+the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. (This is the grant stated in upstream's
+`debian/copyright`.)
+
+This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero
+General Public License for more details.
+
+The full text of the license is in the file `LICENSE` at the root of this
+repository and at https://www.gnu.org/licenses/agpl-3.0.html .
+
+Our modifications are offered under the same license.
+
+3. Source code
+--------------
+The complete corresponding source code of this program, including our
+modifications, is available at:
+
+    https://github.com/1add2gamestudio/mf-server
+
+For every release we publish, we provide the complete corresponding source
+code of that exact release: each release names the tag (or commit) in
+this repository that it was built from, and the same source is obtainable
+from this repository at that tag or commit.
+
+If you run a modified version of this software and let users interact with
+it remotely through a computer network, section 13 of the AGPL requires
+you to offer those users the corresponding source of your modified
+version.
+
+The matching client is distributed separately at
+https://github.com/1add2gamestudio/mf-desk and carries its own NOTICE.
+
+4. Trademarks
+-------------
+"RustDesk" and the RustDesk logo are trademarks of their respective
+owners. The AGPL license does not grant any trademark rights, and this
+project claims none in them. This software is distributed under the name
+mf-server (binaries `hbbs`, `hbbr`, `rustdesk-utils`; the last name is
+kept from upstream) and does not use the RustDesk name or icon as its
+product branding.
+
+"满分AI远程控制" and "1add2 APP Studio" are names used by 1add2 APP
+Studio for this product. A trademark search has not been carried out;
+this notice does not assert that they are registered, or that they are
+free of third-party rights.
+
+5. Third-party data: GeoIP database
+------------------------------------
+When hbbs is started with `--relay-regions <file>` (environment variable
+`RELAY_REGIONS`), it reads an optional GeoIP country database to choose a
+relay near the client. The database is not stored in git. It is downloaded
+on the server by `scripts/fetch-geoip.sh`:
+
   DB-IP Lite "IP to Country" database, (c) DB-IP.com,
   licensed under Creative Commons Attribution 4.0 International (CC BY 4.0),
   https://creativecommons.org/licenses/by/4.0/ .
@@ -17,3 +115,34 @@ GeoIP data (optional, downloaded by scripts/fetch-geoip.sh, not stored in git):
   page, not a legal opinion.
   Any page/doc/UI that shows or relies on results from the database should
   carry the credit above.
+
+6. Third-party components
+-------------------------
+Listed below is only what can be verified from the files in this
+repository at the time of writing. Items we could not verify are marked
+"to be verified"; nothing below is inferred.
+
+  libs/hbb_common  A git submodule pointing at
+                   https://github.com/rustdesk/hbb_common (see
+                   .gitmodules). It has no license file of its own. In the
+                   client repository, which vendors the same code, it is
+                   treated as covered by the repository's AGPL-3.0
+                   `LICENCE`; the individual copyright holders are not
+                   stated in the files and are to be verified.
+
+  ui/              A separate desktop GUI program for the server (a Tauri
+                   app, package "rustdesk_server", "rustdesk server gui"),
+                   inherited unchanged from upstream and excluded from the
+                   server's own crate (`exclude = ["ui"]` in Cargo.toml).
+                   Its Cargo.toml gives `authors = ["elilchen"]` and
+                   declares no license; ui/tauri.conf.json has an empty
+                   "copyright" field and ui/setup.nsi has
+                   "Copyright © 2021" with no holder named. The license
+                   of this component is to be verified against upstream;
+                   it is not built by our deployment (deploy/README.md
+                   runs hbbs and hbbr only).
+
+  Rust crates (Cargo.lock) are licensed by their respective authors
+                   under their own licenses. The full per-package list
+                   with license names and texts has not been generated
+                   yet (to be done before a release).
