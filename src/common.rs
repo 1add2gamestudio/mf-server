@@ -1,7 +1,10 @@
 use clap::App;
-use hbb_common::{
-    allow_err, anyhow::{Context, Result}, get_version_number, log, tokio, ResultType
-};
+// The `#[hbb_common::tokio::test]` attribute below expands to bare `tokio::`
+// paths, so the name must be in scope when building tests. Outside tests
+// nothing here uses it any more (the version check that did is now a no-op).
+#[cfg(test)]
+use hbb_common::tokio;
+use hbb_common::{anyhow::{Context, Result}, log, ResultType};
 use ini::Ini;
 use sodiumoxide::crypto::sign;
 use std::{
@@ -425,32 +428,15 @@ pub async fn listen_signal() -> Result<()> {
 }
 
 
-pub fn check_software_update() {
-    const ONE_DAY_IN_SECONDS: u64 = 60 * 60 * 24;
-    std::thread::spawn(move || loop {
-        std::thread::spawn(move || allow_err!(check_software_update_()));
-        std::thread::sleep(std::time::Duration::from_secs(ONE_DAY_IN_SECONDS));
-    });
-}
-
-#[tokio::main(flavor = "current_thread")]
-async fn check_software_update_() -> hbb_common::ResultType<()> {
-    let (request, url) = hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_SERVER.to_string());
-    let latest_release_response = reqwest::Client::builder().build()?
-        .post(url)
-        .json(&request)
-        .send()
-        .await?;
-
-    let bytes = latest_release_response.bytes().await?;
-    let resp: hbb_common::VersionCheckResponse = serde_json::from_slice(&bytes)?;
-    let response_url = resp.url;
-    let latest_release_version = response_url.rsplit('/').next().unwrap_or_default();
-    if get_version_number(&latest_release_version) > get_version_number(crate::version::VERSION) {
-       log::info!("new version is available: {}", latest_release_version);
-    }
-    Ok(())
-}
+/// ManfenDesk: deliberately a no-op.
+///
+/// Upstream posts a `VersionCheckRequest` (version, os, arch, device
+/// fingerprint) to `https://api.rustdesk.com/version/latest` once at startup
+/// and then every 24h. We do not contact rustdesk.com at all, so this spawns
+/// no thread and builds no request. `hbb_common::version_check_request` is
+/// left untouched upstream code and is no longer referenced from here, which
+/// also keeps its URL out of the hbbs binary.
+pub fn check_software_update() {}
 
 /// mf-server: the list of reverse proxies whose X-Real-IP / X-Forwarded-For
 /// headers are believed on the WebSocket ports. Comes from TRUSTED_PROXIES
