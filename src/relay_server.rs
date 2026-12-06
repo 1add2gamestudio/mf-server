@@ -778,6 +778,15 @@ fn get_server_sk(key: &str) -> ResultType<String> {
              (the key clients use as their licence key). Use '-' to generate one."
         );
     }
+    // mf-server: the deploy templates ship a placeholder so the env files can be copied.
+    // Starting with it would protect the relay with a value that is in the public repo.
+    if key.trim().starts_with("REPLACE_WITH") {
+        bail!(
+            "hbbr refuses to start with the placeholder key '{}': edit hbbr.env and set KEY to \
+             the real public key of hbbs (id_ed25519.pub).",
+            key.trim()
+        );
+    }
     let mut key = key.to_owned();
     if let Ok(sk) = base64::decode(&key) {
         if sk.len() == sign::SECRETKEYBYTES {
@@ -1009,6 +1018,15 @@ mod waiter_tests {
     fn empty_key_is_refused() {
         assert!(get_server_sk("").is_err());
         assert!(get_server_sk("  ").is_err());
+        assert_eq!(get_server_sk("abcKEY").unwrap(), "abcKEY");
+    }
+
+    #[test]
+    fn placeholder_key_is_refused() {
+        let ph = "REPLACE_WITH_HBBS_PUBLIC_KEY_BASE64";
+        assert!(get_server_sk(ph).is_err());
+        assert!(get_server_sk(&format!("  {ph}  ")).is_err());
+        // A real key must not be caught by the placeholder check.
         assert_eq!(get_server_sk("abcKEY").unwrap(), "abcKEY");
     }
 }
